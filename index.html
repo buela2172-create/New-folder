@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Emergency Drone (G0985)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-wrapper">
+    <header id="hud">
+      <div class="hud-brand">
+        <span class="badge">G0985</span>
+        <span class="title">EMERGENCY DRONE</span>
+        <span class="diff-badge">EASY</span>
+      </div>
+      <div class="hud-stats">
+        <div class="stat">
+          <span class="label">LEVEL</span>
+          <span id="hud-level" class="value">1 / 5</span>
+        </div>
+        <div class="stat">
+          <span class="label">MISSION</span>
+          <span id="hud-mission" class="value">Forest Search</span>
+        </div>
+        <div class="stat">
+          <span class="label">SURVIVORS</span>
+          <span id="hud-survivors" class="value">0 / 4</span>
+        </div>
+        <div class="stat">
+          <span class="label">BATTERY</span>
+          <div class="bar-wrap">
+            <div id="hud-battery-bar" class="bar-fill"></div>
+          </div>
+          <span id="hud-battery-text" class="value">100%</span>
+        </div>
+        <div class="stat">
+          <span class="label">TIME</span>
+          <span id="hud-time" class="value">00:00</span>
+        </div>
+        <div class="stat">
+          <span class="label">SCORE</span>
+          <span id="hud-score" class="value">0</span>
+        </div>
+      </div>
+      <div class="hud-actions">
+        <button id="btn-sound" title="Toggle Sound">🔊</button>
+        <button id="btn-restart" title="Restart Level">↻</button>
+      </div>
+    </header>
+
+    <main id="canvas-container">
+      <canvas id="gameCanvas" width="960" height="580"></canvas>
+
+      <!-- Start / Title Overlay -->
+      <div id="overlay-start" class="overlay active">
+        <div class="panel">
+          <div class="panel-tag">CATEGORY: EMERGENCY &bull; DIFFICULTY: EASY</div>
+          <h1>EMERGENCY DRONE <span class="code">(G0985)</span></h1>
+          <p class="subtitle">
+            Pilot your rescue drone across 5 disaster zones to locate and airlift missing survivors.
+          </p>
+          <div class="controls-grid">
+            <div class="ctrl-item"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>Arrows</kbd><span>Fly Drone</span></div>
+            <div class="ctrl-item"><kbd>Space</kbd><span>Radar Ping (Highlights Survivors)</span></div>
+            <div class="ctrl-item"><span class="pill">Hover</span><span>Auto-Rescue Survivor</span></div>
+            <div class="ctrl-item"><span class="pill green">+</span><span>Collect Battery / Med-Pads</span></div>
+          </div>
+          <div class="level-preview">
+            <span>1. Forest Search</span>
+            <span>2. Flood Rescue</span>
+            <span>3. Mountain Rescue</span>
+            <span>4. City Emergency</span>
+            <span>5. Final Rescue Mission</span>
+          </div>
+          <button id="btn-start" class="primary-btn">LAUNCH MISSION</button>
+        </div>
+      </div>
+
+      <!-- Level Clear Overlay -->
+      <div id="overlay-level-clear" class="overlay">
+        <div class="panel">
+          <div class="panel-tag success">MISSION COMPLETE</div>
+          <h2 id="clear-title">Level 1 Cleared!</h2>
+          <p id="clear-desc">All survivors safely airlifted.</p>
+          <div class="clear-stats">
+            <div><span>Survivors Rescued</span><strong id="clear-rescued">4 / 4</strong></div>
+            <div><span>Battery Bonus</span><strong id="clear-bonus">+150</strong></div>
+            <div><span>Total Score</span><strong id="clear-score">550</strong></div>
+          </div>
+          <button id="btn-next-level" class="primary-btn">NEXT MISSION &rarr;</button>
+        </div>
+      </div>
+
+      <!-- Game Over / Victory Overlay -->
+      <div id="overlay-end" class="overlay">
+        <div class="panel">
+          <div id="end-tag" class="panel-tag">MISSION ENDED</div>
+          <h2 id="end-title">All Missions Complete!</h2>
+          <p id="end-desc">You saved every survivor across all 5 disaster zones.</p>
+          <div class="clear-stats">
+            <div><span>Final Score</span><strong id="end-score">0</strong></div>
+            <div><span>Levels Cleared</span><strong id="end-levels">5 / 5</strong></div>
+          </div>
+          <button id="btn-play-again" class="primary-btn">PLAY AGAIN</button>
+        </div>
+      </div>
+    </main>
+
+    <footer id="footer-bar">
+      <span>Controls: <strong>WASD / Arrow Keys</strong> to fly &bull; <strong>Space</strong> for Radar Ping &bull; Hover over <strong>SOS</strong> beacons to rescue</span>
+      <span id="status-msg">Ready for takeoff</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
