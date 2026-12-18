@@ -70,12 +70,12 @@
             <div class="ctrl-item"><span class="pill">Hover</span><span>Auto-Rescue Survivor</span></div>
             <div class="ctrl-item"><span class="pill green">+</span><span>Collect Battery / Med-Pads</span></div>
           </div>
-          <div class="level-preview">
-            <span>1. Forest Search</span>
-            <span>2. Flood Rescue</span>
-            <span>3. Mountain Rescue</span>
-            <span>4. City Emergency</span>
-            <span>5. Final Rescue Mission</span>
+          <div class="level-preview" id="level-select">
+            <button class="lvl-btn selected" data-level="0"><strong>1. Forest Search</strong><span>3 Survivors</span></button>
+            <button class="lvl-btn" data-level="1"><strong>2. Flood Rescue</strong><span>4 Survivors</span></button>
+            <button class="lvl-btn" data-level="2"><strong>3. Mountain Rescue</strong><span>5 Survivors</span></button>
+            <button class="lvl-btn" data-level="3"><strong>4. City Emergency</strong><span>6 Survivors</span></button>
+            <button class="lvl-btn" data-level="4"><strong>5. Final Rescue</strong><span>8 Survivors</span></button>
           </div>
           <button id="btn-start" class="primary-btn">LAUNCH MISSION</button>
         </div>
@@ -106,8 +106,23 @@
             <div><span>Final Score</span><strong id="end-score">0</strong></div>
             <div><span>Levels Cleared</span><strong id="end-levels">5 / 5</strong></div>
           </div>
-          <button id="btn-play-again" class="primary-btn">PLAY AGAIN</button>
+          <div style="display: flex; gap: 10px; justify-content: center;">
+            <button id="btn-restart-level" class="primary-btn">RESTART LEVEL</button>
+            <button id="btn-play-again" class="primary-btn">PLAY AGAIN</button>
+          </div>
         </div>
+      </div>
+      <!-- Touch Controls (Mobile / Tablet) -->
+      <div id="touch-controls" aria-label="Touch Controls">
+        <div class="dpad">
+          <button class="touch-btn up" data-key="ArrowUp">▲</button>
+          <div class="dpad-mid">
+            <button class="touch-btn left" data-key="ArrowLeft">◀</button>
+            <button class="touch-btn right" data-key="ArrowRight">▶</button>
+          </div>
+          <button class="touch-btn down" data-key="ArrowDown">▼</button>
+        </div>
+        <button id="btn-touch-radar" class="touch-radar">RADAR</button>
       </div>
     </main>
 

@@ -21,9 +21,13 @@
   const overlayEnd = document.getElementById("overlay-end");
   const btnStart = document.getElementById("btn-start");
   const btnNextLevel = document.getElementById("btn-next-level");
+  const btnRestartLevel = document.getElementById("btn-restart-level");
   const btnPlayAgain = document.getElementById("btn-play-again");
   const btnSound = document.getElementById("btn-sound");
   const btnRestart = document.getElementById("btn-restart");
+  const levelButtons = document.querySelectorAll(".lvl-btn");
+  let selectedStartLevel = 0;
+  let unlockedMaxLevel = 3; // Level 5 (index 4) unlocks after completing Level 4
 
   const clearTitle = document.getElementById("clear-title");
   const clearDesc = document.getElementById("clear-desc");
@@ -40,12 +44,63 @@
   // Audio synthesizer (Web Audio API)
   let soundEnabled = true;
   let audioCtx = null;
+  let bgmTimer = null;
+  let bgmStep = 0;
+  let motorOsc = null;
+  let motorGain = null;
 
   function ensureAudio() {
     if (!audioCtx && soundEnabled) {
       const AudioContext = window.AudioContext || window.webkitAudioContext;
       if (AudioContext) audioCtx = new AudioContext();
     }
+  }
+
+  function startBGM() {
+    if (bgmTimer || !soundEnabled) return;
+    const notes = [220, 261.63, 293.66, 329.63, 293.66, 261.63];
+    bgmTimer = setInterval(() => {
+      if (!soundEnabled || gameState !== "playing") return;
+      const freq = notes[bgmStep % notes.length];
+      bgmStep++;
+      playTone(freq, 0.35, "sine", 0.025);
+    }, 450);
+  }
+
+  function stopBGM() {
+    if (bgmTimer) {
+      clearInterval(bgmTimer);
+      bgmTimer = null;
+    }
+  }
+
+  function updateMotorSound(active) {
+    if (!soundEnabled || !active) {
+      if (motorGain && audioCtx) {
+        motorGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.05);
+      }
+      return;
+    }
+    ensureAudio();
+    if (!audioCtx) return;
+    if (!motorOsc) {
+      motorOsc = audioCtx.createOscillator();
+      motorGain = audioCtx.createGain();
+      motorOsc.type = "triangle";
+      motorOsc.frequency.setValueAtTime(95, audioCtx.currentTime);
+      motorGain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+      motorOsc.connect(motorGain);
+      motorGain.connect(audioCtx.destination);
+      motorOsc.start();
+    }
+    motorGain.gain.setTargetAtTime(0.022, audioCtx.currentTime, 0.05);
+  }
+
+  function playLevelCompleteSound() {
+    const fanfare = [523.25, 659.25, 783.99, 1046.5];
+    fanfare.forEach((f, i) => {
+      setTimeout(() => playTone(f, 0.22, "triangle", 0.1), i * 110);
+    });
   }
 
   function playTone(freq, duration, type = "sine", vol = 0.08) {
@@ -118,7 +173,7 @@
     {
       id: 3,
       name: "Mountain Rescue",
-      desc: "Navigate snowy peaks and mild crosswinds to save climbers.",
+      desc: "Objective: Navigate mountain ridges & rescue 5 climbers.",
       bg: "#263342",
       accent: "#dce7f2",
       survivorCount: 5,
@@ -133,7 +188,7 @@
     {
       id: 4,
       name: "City Emergency",
-      desc: "Search collapsed city blocks and avoid smoking rubble.",
+      desc: "Objective: Search damaged city blocks & rescue 6 survivors.",
       bg: "#1f242d",
       accent: "#3a4252",
       survivorCount: 6,
@@ -148,10 +203,10 @@
     {
       id: 5,
       name: "Final Rescue Mission",
-      desc: "Nighttime storm! Use your spotlight and radar to save everyone.",
+      desc: "Objective: Final nighttime storm! Rescue all 8 survivors.",
       bg: "#0b101b",
       accent: "#1e293b",
-      survivorCount: 7,
+      survivorCount: 8,
       timeLimit: 135,
       batteryDrain: 2.3,
       windX: -25,
@@ -179,6 +234,8 @@
     speed: 260,
     battery: 100,
     rotorAngle: 0,
+    tilt: 0,
+    bob: 0,
     invulnTimer: 0
   };
 
@@ -258,6 +315,7 @@
         x: sx,
         y: sy,
         detected: false,
+        detectAnim: 0,
         rescued: false,
         progress: 0,
         pulse: randRange(0, Math.PI * 2),
@@ -343,6 +401,7 @@
       endDesc.textContent = `Time ran out during ${lvl.name}. Try using Spacebar Radar Ping to locate survivors faster!`;
       endScore.textContent = score;
       endLevels.textContent = `${currentLevelIdx} / ${LEVELS.length}`;
+      btnRestartLevel.style.display = "inline-block";
       showOverlay(overlayEnd);
       updateHUD();
       return;
@@ -365,8 +424,13 @@
     }
 
     const isMoving = ax !== 0 || ay !== 0;
-    drone.vx = drone.battery > 0 ? ax * drone.speed + lvl.windX : 0;
-    drone.vy = drone.battery > 0 ? ay * drone.speed + lvl.windY : 0;
+    updateMotorSound(isMoving && drone.battery > 0);
+    const targetVx = drone.battery > 0 ? ax * drone.speed + lvl.windX : 0;
+    const targetVy = drone.battery > 0 ? ay * drone.speed + lvl.windY : 0;
+    drone.vx += (targetVx - drone.vx) * Math.min(1, dt * 10);
+    drone.vy += (targetVy - drone.vy) * Math.min(1, dt * 10);
+    drone.tilt += ((ax * 0.18) - drone.tilt) * Math.min(1, dt * 10);
+    drone.bob += dt * 4;
 
     drone.x += drone.vx * dt;
     drone.y += drone.vy * dt;
@@ -405,6 +469,7 @@
         if (!s.rescued && dist(drone.x, drone.y, s.x, s.y) <= radarPulse.radius) {
           if (!s.detected) {
             s.detected = true;
+            s.detectAnim = 1.0;
             score += 25;
             updateHUD();
           }
@@ -449,12 +514,14 @@
     let allRescued = true;
     for (const s of survivors) {
       s.pulse += dt * 4;
+      if (s.detectAnim > 0) s.detectAnim = Math.max(0, s.detectAnim - dt * 1.4);
       if (s.revealedTimer > 0) s.revealedTimer -= dt;
       if (!s.rescued) {
         allRescued = false;
         const d = dist(drone.x, drone.y, s.x, s.y);
         if (!s.detected && d < 130) {
           s.detected = true;
+          s.detectAnim = 1.0;
           score += 25;
           updateHUD();
           playTone(720, 0.14, "sine", 0.08);
@@ -486,8 +553,18 @@
 
     // Check level clear
     if (allRescued) {
+      updateMotorSound(false);
+      playLevelCompleteSound();
       const batteryBonus = Math.round(drone.battery * 2);
       score += batteryBonus;
+      if (currentLevelIdx === 3) {
+        unlockedMaxLevel = 4;
+        const lvl5Btn = document.querySelector('.lvl-btn[data-level="4"]');
+        if (lvl5Btn) {
+          lvl5Btn.disabled = false;
+          lvl5Btn.title = "";
+        }
+      }
       if (currentLevelIdx === LEVELS.length - 1) {
         gameState = "victory";
         endTag.textContent = "ALL MISSIONS COMPLETE";
@@ -496,6 +573,7 @@
         endDesc.textContent = "You rescued every survivor across all 5 disaster zones.";
         endScore.textContent = score;
         endLevels.textContent = `${LEVELS.length} / ${LEVELS.length}`;
+        btnRestartLevel.style.display = "none";
         showOverlay(overlayEnd);
       } else {
         gameState = "level_clear";
@@ -553,11 +631,44 @@
         ctx.arc(120 * i + 60, 140 + (i % 3) * 140, 28, 0, Math.PI * 2);
         ctx.stroke();
       }
+    } else if (lvl.id === 3) {
+      // Mountain ridges & narrow paths
+      ctx.fillStyle = "rgba(226, 232, 240, 0.08)";
+      ctx.fillRect(0, 120, canvas.width, 32);
+      ctx.fillRect(0, 420, canvas.width, 32);
+      ctx.fillStyle = "rgba(30, 70, 42, 0.35)";
+      for (let i = 0; i < 6; i++) {
+        ctx.beginPath();
+        ctx.arc(90 + i * 160, 70 + (i % 2) * 440, 18, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (lvl.id === 4) {
-      // City road lines
-      ctx.fillStyle = "rgba(255,255,255,0.04)";
+      // City roads & damaged buildings
+      ctx.fillStyle = "rgba(255,255,255,0.05)";
       ctx.fillRect(0, canvas.height / 2 - 24, canvas.width, 48);
       ctx.fillRect(canvas.width / 2 - 24, 0, 48, canvas.height);
+      const buildings = [
+        [70, 65, 80, 55],
+        [790, 75, 90, 60],
+        [85, 430, 85, 60],
+        [780, 420, 85, 65]
+      ];
+      for (const [bx, by, bw, bh] of buildings) {
+        ctx.fillStyle = "#2b3340";
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = "#475569";
+        ctx.strokeRect(bx, by, bw, bh);
+      }
+    } else if (lvl.id === 5) {
+      // Combined disaster zone: damaged buildings + forest patches
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(75, 70, 75, 50);
+      ctx.fillRect(800, 440, 80, 55);
+      ctx.fillStyle = "#143322";
+      ctx.beginPath();
+      ctx.arc(820, 110, 34, 0, Math.PI * 2);
+      ctx.arc(120, 460, 36, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -675,6 +786,16 @@
 
       const pulseSize = 16 + Math.sin(s.pulse) * 5;
 
+      // Detection burst animation
+      if (s.detectAnim > 0) {
+        const burstR = 16 + (1 - s.detectAnim) * 44;
+        ctx.strokeStyle = `rgba(56, 189, 248, ${s.detectAnim})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, burstR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       // Highlighted SOS ring
       ctx.strokeStyle = s.revealedTimer > 0 ? "#38bdf8" : "rgba(251, 146, 60, 0.85)";
       ctx.lineWidth = 2.5;
@@ -705,8 +826,16 @@
   }
 
   function drawDrone() {
+    const bobOffset = Math.sin(drone.bob) * 2.5;
     ctx.save();
-    ctx.translate(drone.x, drone.y);
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.beginPath();
+    ctx.ellipse(drone.x + 4, drone.y + 16, 14, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(drone.x, drone.y + bobOffset);
+    ctx.rotate(drone.tilt);
 
     if (drone.invulnTimer > 0 && Math.floor(drone.invulnTimer * 10) % 2 === 0) {
       ctx.globalAlpha = 0.5;
@@ -868,16 +997,62 @@
     keys[e.code] = false;
   });
 
+  // Touch controls
+  document.querySelectorAll(".touch-btn").forEach((btn) => {
+    const code = btn.dataset.key;
+    const setKey = (val) => {
+      keys[code] = val;
+    };
+    btn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      setKey(true);
+    });
+    btn.addEventListener("pointerup", () => setKey(false));
+    btn.addEventListener("pointerleave", () => setKey(false));
+    btn.addEventListener("pointercancel", () => setKey(false));
+  });
+
+  const btnTouchRadar = document.getElementById("btn-touch-radar");
+  if (btnTouchRadar) {
+    btnTouchRadar.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      triggerRadar();
+    });
+  }
+
+  levelButtons.forEach((btn) => {
+    const lvlIdx = Number(btn.dataset.level) || 0;
+    if (lvlIdx > unlockedMaxLevel) {
+      btn.disabled = true;
+      btn.title = "Complete Level 4 to unlock";
+    }
+    btn.addEventListener("click", () => {
+      if (lvlIdx > unlockedMaxLevel) return;
+      levelButtons.forEach((b) => b.classList.remove("selected"));
+      btn.classList.add("selected");
+      selectedStartLevel = lvlIdx;
+    });
+  });
+
   btnStart.addEventListener("click", () => {
     score = 0;
-    initLevel(0);
+    initLevel(selectedStartLevel);
     gameState = "playing";
+    startBGM();
     showOverlay(null);
   });
 
   btnNextLevel.addEventListener("click", () => {
     initLevel(currentLevelIdx + 1);
     gameState = "playing";
+    startBGM();
+    showOverlay(null);
+  });
+
+  btnRestartLevel.addEventListener("click", () => {
+    initLevel(currentLevelIdx);
+    gameState = "playing";
+    startBGM();
     showOverlay(null);
   });
 
@@ -885,18 +1060,26 @@
     score = 0;
     initLevel(0);
     gameState = "playing";
+    startBGM();
     showOverlay(null);
   });
 
   btnRestart.addEventListener("click", () => {
     initLevel(currentLevelIdx);
     gameState = "playing";
+    startBGM();
     showOverlay(null);
   });
 
   btnSound.addEventListener("click", () => {
     soundEnabled = !soundEnabled;
     btnSound.textContent = soundEnabled ? "🔊" : "🔇";
+    if (!soundEnabled) {
+      updateMotorSound(false);
+      stopBGM();
+    } else if (gameState === "playing") {
+      startBGM();
+    }
   });
 
   // Initialize first level preview
