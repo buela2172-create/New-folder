@@ -7,6 +7,7 @@
   // HUD elements
   const hudLevel = document.getElementById("hud-level");
   const hudMission = document.getElementById("hud-mission");
+  const hudFound = document.getElementById("hud-found");
   const hudSurvivors = document.getElementById("hud-survivors");
   const hudBatteryBar = document.getElementById("hud-battery-bar");
   const hudBatteryText = document.getElementById("hud-battery-text");
@@ -180,6 +181,7 @@
   let hazards = [];
   let pickups = [];
   let particles = [];
+  let chargingStation = { x: 480, y: 290, radius: 34 };
   let radarPulse = { active: false, radius: 0, maxRadius: 420, cooldown: 0 };
 
   function randRange(min, max) {
@@ -201,6 +203,8 @@
     drone.battery = 100;
     drone.invulnTimer = 1.0;
     levelTime = 0;
+
+    chargingStation = { x: canvas.width / 2, y: canvas.height / 2, radius: 34 };
 
     radarPulse.active = false;
     radarPulse.radius = 0;
@@ -248,6 +252,7 @@
       survivors.push({
         x: sx,
         y: sy,
+        detected: false,
         rescued: false,
         progress: 0,
         pulse: randRange(0, Math.PI * 2),
@@ -282,10 +287,12 @@
 
   function updateHUD() {
     const lvl = LEVELS[currentLevelIdx];
+    const foundCount = survivors.filter((s) => s.detected || s.rescued).length;
     const rescuedCount = survivors.filter((s) => s.rescued).length;
 
     hudLevel.textContent = `${lvl.id} / ${LEVELS.length}`;
     hudMission.textContent = lvl.name;
+    hudFound.textContent = `${foundCount} / ${lvl.survivorCount}`;
     hudSurvivors.textContent = `${rescuedCount} / ${lvl.survivorCount}`;
 
     const bat = Math.max(0, Math.round(drone.battery));
@@ -322,13 +329,15 @@
     levelTime += dt;
     const lvl = LEVELS[currentLevelIdx];
 
-    // Drone movement
+    // Drone movement (stopped if battery is 0)
     let ax = 0;
     let ay = 0;
-    if (keys["ArrowUp"] || keys["KeyW"]) ay -= 1;
-    if (keys["ArrowDown"] || keys["KeyS"]) ay += 1;
-    if (keys["ArrowLeft"] || keys["KeyA"]) ax -= 1;
-    if (keys["ArrowRight"] || keys["KeyD"]) ax += 1;
+    if (drone.battery > 0) {
+      if (keys["ArrowUp"] || keys["KeyW"]) ay -= 1;
+      if (keys["ArrowDown"] || keys["KeyS"]) ay += 1;
+      if (keys["ArrowLeft"] || keys["KeyA"]) ax -= 1;
+      if (keys["ArrowRight"] || keys["KeyD"]) ax += 1;
+    }
 
     if (ax !== 0 && ay !== 0) {
       const inv = 1 / Math.SQRT2;
@@ -336,8 +345,9 @@
       ay *= inv;
     }
 
-    drone.vx = ax * drone.speed + lvl.windX;
-    drone.vy = ay * drone.speed + lvl.windY;
+    const isMoving = ax !== 0 || ay !== 0;
+    drone.vx = drone.battery > 0 ? ax * drone.speed + lvl.windX : 0;
+    drone.vy = drone.battery > 0 ? ay * drone.speed + lvl.windY : 0;
 
     drone.x += drone.vx * dt;
     drone.y += drone.vy * dt;
@@ -346,23 +356,26 @@
     drone.x = Math.max(drone.radius + 8, Math.min(canvas.width - drone.radius - 8, drone.x));
     drone.y = Math.max(drone.radius + 8, Math.min(canvas.height - drone.radius - 8, drone.y));
 
-    drone.rotorAngle += dt * 22;
+    if (drone.battery > 0) {
+      drone.rotorAngle += dt * 22;
+    }
     if (drone.invulnTimer > 0) drone.invulnTimer -= dt;
 
-    // Battery drain
-    drone.battery -= lvl.batteryDrain * dt;
-    if (drone.battery <= 0) {
-      drone.battery = 0;
-      gameState = "game_over";
-      endTag.textContent = "BATTERY DEPLETED";
-      endTag.className = "panel-tag";
-      endTitle.textContent = "Drone Out of Power";
-      endDesc.textContent = `Your drone ran out of battery during ${lvl.name}. Try collecting + Battery Pads!`;
-      endScore.textContent = score;
-      endLevels.textContent = `${currentLevelIdx} / ${LEVELS.length}`;
-      showOverlay(overlayEnd);
-      updateHUD();
-      return;
+    // Battery drain while moving
+    if (isMoving && drone.battery > 0) {
+      drone.battery = Math.max(0, drone.battery - lvl.batteryDrain * 2.2 * dt);
+    }
+
+    // Charging station recharge
+    if (dist(drone.x, drone.y, chargingStation.x, chargingStation.y) <= chargingStation.radius) {
+      if (drone.battery < 100) {
+        drone.battery = Math.min(100, drone.battery + 28 * dt);
+        statusMsg.textContent = `Recharging at station... (${Math.round(drone.battery)}%)`;
+      }
+    } else if (drone.battery <= 0) {
+      statusMsg.textContent = "BATTERY EMPTY! Movement stopped until recharged.";
+    } else if (drone.battery <= 25) {
+      statusMsg.textContent = "LOW BATTERY WARNING! Return to Charging Station.";
     }
 
     // Radar pulse
@@ -371,6 +384,7 @@
       radarPulse.radius += 380 * dt;
       survivors.forEach((s) => {
         if (!s.rescued && dist(drone.x, drone.y, s.x, s.y) <= radarPulse.radius) {
+          s.detected = true;
           s.revealedTimer = 3.5;
         }
       });
@@ -416,6 +430,11 @@
       if (!s.rescued) {
         allRescued = false;
         const d = dist(drone.x, drone.y, s.x, s.y);
+        if (!s.detected && d < 130) {
+          s.detected = true;
+          playTone(720, 0.14, "sine", 0.08);
+          statusMsg.textContent = "Survivor detected! Hover over SOS to rescue.";
+        }
         if (d < 42) {
           s.progress += dt / 0.75; // 0.75s hover to rescue
           if (s.progress >= 1) {
@@ -505,6 +524,30 @@
     }
   }
 
+  function drawChargingStation() {
+    ctx.save();
+    ctx.translate(chargingStation.x, chargingStation.y);
+
+    ctx.fillStyle = "rgba(34, 197, 94, 0.14)";
+    ctx.beginPath();
+    ctx.arc(0, 0, chargingStation.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#22c55e";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, chargingStation.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "#4ade80";
+    ctx.font = "bold 11px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("⚡ CHARGE", 0, chargingStation.radius + 14);
+    ctx.restore();
+  }
+
   function drawHazards() {
     for (const h of hazards) {
       ctx.save();
@@ -583,11 +626,21 @@
   function drawSurvivors() {
     for (const s of survivors) {
       if (s.rescued) continue;
+
+      if (!s.detected) {
+        // Hidden survivor: faint shimmer only
+        ctx.fillStyle = "rgba(249, 115, 22, 0.18)";
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+
       const pulseSize = 16 + Math.sin(s.pulse) * 5;
 
-      // SOS ring
-      ctx.strokeStyle = s.revealedTimer > 0 ? "#38bdf8" : "rgba(251, 146, 60, 0.7)";
-      ctx.lineWidth = 2;
+      // Highlighted SOS ring
+      ctx.strokeStyle = s.revealedTimer > 0 ? "#38bdf8" : "rgba(251, 146, 60, 0.85)";
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.arc(s.x, s.y, pulseSize, 0, Math.PI * 2);
       ctx.stroke();
@@ -728,11 +781,32 @@
   function render() {
     const lvl = LEVELS[currentLevelIdx];
     drawBackground(lvl);
+    drawChargingStation();
     drawHazards();
     drawPickups();
     drawSurvivors();
     drawDrone();
     drawLightingAndParticles(lvl);
+
+    if (gameState === "playing" && drone.battery <= 25) {
+      const isZero = drone.battery <= 0;
+      ctx.save();
+      ctx.fillStyle = isZero ? "rgba(220, 38, 38, 0.88)" : "rgba(234, 88, 12, 0.85)";
+      ctx.fillRect(canvas.width / 2 - 190, 14, 380, 30);
+      ctx.strokeStyle = "#fecaca";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(canvas.width / 2 - 190, 14, 380, 30);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(
+        isZero ? "⚠ BATTERY EMPTY — MOVEMENT STOPPED" : "⚠ LOW BATTERY — RETURN TO CHARGING STATION",
+        canvas.width / 2,
+        29
+      );
+      ctx.restore();
+    }
   }
 
   function loop(timestamp) {
