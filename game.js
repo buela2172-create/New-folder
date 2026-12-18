@@ -88,10 +88,11 @@
     {
       id: 1,
       name: "Forest Search",
-      desc: "Locate lost hikers under the dense forest canopy.",
+      desc: "Objective: Find & rescue all 3 hidden hikers in the forest.",
       bg: "#163020",
       accent: "#2d5a3c",
-      survivorCount: 4,
+      survivorCount: 3,
+      timeLimit: 90,
       batteryDrain: 1.5,
       windX: 0,
       windY: 0,
@@ -102,16 +103,17 @@
     {
       id: 2,
       name: "Flood Rescue",
-      desc: "Airlift stranded residents from flooded rooftops.",
+      desc: "Objective: Rescue 4 stranded residents from the flooded town.",
       bg: "#0f2e47",
       accent: "#1d4e73",
-      survivorCount: 5,
-      batteryDrain: 1.7,
-      windX: 12,
-      windY: 4,
-      darkness: 0.12,
+      survivorCount: 4,
+      timeLimit: 95,
+      batteryDrain: 1.8,
+      windX: 14,
+      windY: 6,
+      darkness: 0.14,
       hazardType: "debris",
-      hazardCount: 14
+      hazardCount: 16
     },
     {
       id: 3,
@@ -120,6 +122,7 @@
       bg: "#263342",
       accent: "#dce7f2",
       survivorCount: 5,
+      timeLimit: 110,
       batteryDrain: 1.9,
       windX: -22,
       windY: 8,
@@ -134,6 +137,7 @@
       bg: "#1f242d",
       accent: "#3a4252",
       survivorCount: 6,
+      timeLimit: 120,
       batteryDrain: 2.1,
       windX: 8,
       windY: -8,
@@ -148,6 +152,7 @@
       bg: "#0b101b",
       accent: "#1e293b",
       survivorCount: 7,
+      timeLimit: 135,
       batteryDrain: 2.3,
       windX: -25,
       windY: 14,
@@ -162,7 +167,7 @@
   let gameState = "start"; // start | playing | level_clear | game_over | victory
   let currentLevelIdx = 0;
   let score = 0;
-  let levelTime = 0;
+  let remainingTime = 90;
   let lastTime = 0;
 
   const drone = {
@@ -202,7 +207,7 @@
     drone.vy = 0;
     drone.battery = 100;
     drone.invulnTimer = 1.0;
-    levelTime = 0;
+    remainingTime = lvl.timeLimit;
 
     chargingStation = { x: canvas.width / 2, y: canvas.height / 2, radius: 34 };
 
@@ -302,9 +307,10 @@
       bat > 50 ? "#22c55e" : bat > 25 ? "#f59e0b" : "#ef4444";
 
     hudScore.textContent = score;
-    const mins = String(Math.floor(levelTime / 60)).padStart(2, "0");
-    const secs = String(Math.floor(levelTime % 60)).padStart(2, "0");
+    const mins = String(Math.floor(remainingTime / 60)).padStart(2, "0");
+    const secs = String(Math.ceil(remainingTime % 60) % 60).padStart(2, "0");
     hudTime.textContent = `${mins}:${secs}`;
+    hudTime.style.color = remainingTime <= 15 ? "#ef4444" : "#ffffff";
   }
 
   function triggerRadar() {
@@ -326,8 +332,21 @@
   function update(dt) {
     if (gameState !== "playing") return;
 
-    levelTime += dt;
+    remainingTime = Math.max(0, remainingTime - dt);
     const lvl = LEVELS[currentLevelIdx];
+
+    if (remainingTime <= 0) {
+      gameState = "game_over";
+      endTag.textContent = "TIME EXPIRED";
+      endTag.className = "panel-tag";
+      endTitle.textContent = "Mission Time Up";
+      endDesc.textContent = `Time ran out during ${lvl.name}. Try using Spacebar Radar Ping to locate survivors faster!`;
+      endScore.textContent = score;
+      endLevels.textContent = `${currentLevelIdx} / ${LEVELS.length}`;
+      showOverlay(overlayEnd);
+      updateHUD();
+      return;
+    }
 
     // Drone movement (stopped if battery is 0)
     let ax = 0;
@@ -384,7 +403,11 @@
       radarPulse.radius += 380 * dt;
       survivors.forEach((s) => {
         if (!s.rescued && dist(drone.x, drone.y, s.x, s.y) <= radarPulse.radius) {
-          s.detected = true;
+          if (!s.detected) {
+            s.detected = true;
+            score += 25;
+            updateHUD();
+          }
           s.revealedTimer = 3.5;
         }
       });
@@ -432,8 +455,10 @@
         const d = dist(drone.x, drone.y, s.x, s.y);
         if (!s.detected && d < 130) {
           s.detected = true;
+          score += 25;
+          updateHUD();
           playTone(720, 0.14, "sine", 0.08);
-          statusMsg.textContent = "Survivor detected! Hover over SOS to rescue.";
+          statusMsg.textContent = "Survivor detected! (+25 pts) Hover over SOS to rescue.";
         }
         if (d < 42) {
           s.progress += dt / 0.75; // 0.75s hover to rescue
@@ -508,8 +533,20 @@
 
     // Level-specific terrain accents
     if (lvl.id === 2) {
-      // Flood ripples
-      ctx.strokeStyle = "rgba(125, 211, 252, 0.14)";
+      // Flooded town houses/rooftops & water ripples
+      const houses = [
+        [95, 90, 64, 46],
+        [760, 110, 72, 50],
+        [140, 420, 68, 48],
+        [720, 410, 64, 46]
+      ];
+      for (const [hx, hy, hw, hh] of houses) {
+        ctx.fillStyle = "#334155";
+        ctx.fillRect(hx, hy, hw, hh);
+        ctx.fillStyle = "#991b1b";
+        ctx.fillRect(hx + 4, hy + 4, hw - 8, hh - 8);
+      }
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.16)";
       ctx.lineWidth = 2;
       for (let i = 0; i < 8; i++) {
         ctx.beginPath();
